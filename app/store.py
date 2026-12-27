@@ -5,6 +5,8 @@ import sqlite3
 import threading
 from datetime import date, datetime, timedelta
 
+import alerts
+
 FMT = "%Y-%m-%dT%H:%M"
 HORIZON_DAYS = 60  # tạo sẵn việc lặp lại trong 60 ngày tới
 COLORS = ["#E9B7A9", "#B5CBA0", "#A6C8DC", "#EACB82", "#CBB5DE",
@@ -36,6 +38,7 @@ CREATE TABLE IF NOT EXISTS series (
     next_n INTEGER NOT NULL DEFAULT 0,
     active INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS labels (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -74,6 +77,14 @@ class Store:
     def _upgrade(self):
         """Nâng cấp dữ liệu của bản app cũ."""
         with self.db:
+            # Việc tạo từ trước khi có lời nhắc thì dùng ba mốc mặc định
+            for table in ("tasks", "series"):
+                names = []
+                for column in self.db.execute("PRAGMA table_info(" + table + ")"):
+                    names.append(column["name"])
+                if "reminders" not in names:
+                    self.db.execute("ALTER TABLE " + table + " ADD COLUMN reminders TEXT "
+                                    "NOT NULL DEFAULT '" + json.dumps(alerts.DEFAULT) + "'")
             # Tên môn đã nhập ở bản cũ trở thành nhãn
             if not self.db.execute("SELECT 1 FROM labels").fetchone():
                 for table in ("tasks", "series"):
@@ -89,6 +100,7 @@ class Store:
         """Đổi một dòng trong database thành dict cho giao diện."""
         task = dict(row)
         task["subtasks"] = json.loads(task["subtasks"])
+        task["reminders"] = json.loads(task["reminders"])
         task["done"] = bool(task["done"])
         task["repeat"] = ""
         task["until"] = ""
@@ -121,6 +133,21 @@ class Store:
         """Việc chưa xong có hạn trước hôm nay."""
         with self.lock:
             return self._select("done=0 AND due<?", (today,))
+
+    # ---------- Lời nhắc ----------
+    def take_alerts(self, now):
+        """Lấy các thông báo tới giờ. Mỗi mốc chỉ được lấy một lần."""
+        with self.lock, self.db:
+            row = self.db.execute("SELECT value FROM settings WHERE key='last_check'").fetchone()
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES ('last_check', ?)",
+                            (now.isoformat(),))
+            if row is None:
+                return []
+            last = datetime.fromisoformat(row["value"])
+            tasks = self._select("done=0 AND due>=? AND due<=?",
+                                 ((now - timedelta(days=1)).strftime(FMT),
+                                  (now + timedelta(days=alerts.MAX_DAYS + 1)).strftime(FMT)))
+        return alerts.find_due_alerts(tasks, last, now)
 
     # ---------- Nhãn (môn học, nhóm việc) ----------
     def labels(self):
@@ -213,7 +240,8 @@ class Store:
         return {"title": title, "course": str(data.get("course", "")).strip(),
                 "notes": str(data.get("notes", "")).strip(), "due": due,
                 "repeat": repeat, "until": until,
-                "subtasks": self._clean_subtasks(data.get("subtasks"))}
+                "subtasks": self._clean_subtasks(data.get("subtasks")),
+                "reminders": json.dumps(alerts.clean_rules(data.get("reminders"), due))}
 
     def _clean_subtasks(self, items):
         """Bỏ các dòng việc nhỏ để trống."""
@@ -237,9 +265,10 @@ class Store:
                 self._new_series(clean)
             else:
                 self.db.execute(
-                    "INSERT INTO tasks (title, course, notes, due, subtasks) VALUES (?,?,?,?,?)",
+                    "INSERT INTO tasks (title, course, notes, due, subtasks, reminders) "
+                    "VALUES (?,?,?,?,?,?)",
                     (clean["title"], clean["course"], clean["notes"], clean["due"],
-                     json.dumps(clean["subtasks"], ensure_ascii=False)))
+                     json.dumps(clean["subtasks"], ensure_ascii=False), clean["reminders"]))
 
     def _new_series(self, clean, first_task_id=None):
         """Tạo chuỗi lặp. first_task_id là task có sẵn được dùng làm lần đầu."""
@@ -247,11 +276,11 @@ class Store:
         for item in clean["subtasks"]:
             template.append({"title": item["title"], "done": False})
         cursor = self.db.execute(
-            "INSERT INTO series (title, course, notes, subtasks, anchor, repeat, until, next_n) "
-            "VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO series (title, course, notes, subtasks, anchor, repeat, until, next_n, "
+            "reminders) VALUES (?,?,?,?,?,?,?,?,?)",
             (clean["title"], clean["course"], clean["notes"],
              json.dumps(template, ensure_ascii=False), clean["due"], clean["repeat"],
-             clean["until"], 1 if first_task_id else 0))
+             clean["until"], 1 if first_task_id else 0, clean["reminders"]))
         if first_task_id:
             self.db.execute("UPDATE tasks SET series_id=? WHERE id=?",
                             (cursor.lastrowid, first_task_id))
@@ -280,10 +309,10 @@ class Store:
                 if series["until"] and due.date().isoformat() > series["until"]:
                     break
                 self.db.execute(
-                    "INSERT INTO tasks (title, course, notes, due, subtasks, series_id) "
-                    "VALUES (?,?,?,?,?,?)",
+                    "INSERT INTO tasks (title, course, notes, due, subtasks, series_id, "
+                    "reminders) VALUES (?,?,?,?,?,?,?)",
                     (series["title"], series["course"], series["notes"], due.strftime(FMT),
-                     series["subtasks"], series["id"]))
+                     series["subtasks"], series["id"], series["reminders"]))
                 n += 1
             if n != series["next_n"]:
                 self.db.execute("UPDATE series SET next_n=? WHERE id=?", (n, series["id"]))
@@ -302,10 +331,11 @@ class Store:
             clean = self._clean(data)
             clean["course"] = self._use_label(clean["course"])
             self.db.execute(
-                "UPDATE tasks SET title=?, course=?, notes=?, due=?, subtasks=? "
-                "WHERE id=?",
+                "UPDATE tasks SET title=?, course=?, notes=?, due=?, subtasks=?, "
+                "reminders=? WHERE id=?",
                 (clean["title"], clean["course"], clean["notes"], clean["due"],
-                 json.dumps(clean["subtasks"], ensure_ascii=False), task_id))
+                 json.dumps(clean["subtasks"], ensure_ascii=False), clean["reminders"],
+                 task_id))
             if old["series_id"] and scope == "future":
                 self._stop_series(old)
                 self.db.execute("UPDATE tasks SET series_id=NULL WHERE id=?", (task_id,))

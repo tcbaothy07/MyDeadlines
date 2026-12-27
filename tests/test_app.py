@@ -2,10 +2,11 @@
 import sys
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+import alerts
 import shot
 from store import Store, occurrence
 
@@ -73,6 +74,45 @@ class StoreTest(unittest.TestCase):
 
     def test_monthly_uses_last_day(self):
         self.assertEqual(occurrence(datetime(2027, 1, 31), "monthly", 1).day, 28)
+
+
+class AlertTest(unittest.TestCase):
+    """Giờ nhắc của từng việc."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.folder.name) / "test.db")
+
+    def tearDown(self):
+        self.store.db.close()
+        self.folder.cleanup()
+
+    def count_alerts(self, start, end):
+        """Giả lập app mở liên tục, đếm số thông báo."""
+        moments = []
+        now = start
+        while now <= end:
+            if self.store.take_alerts(now):
+                moments.append(now.strftime("%d %H:%M"))
+            now += timedelta(minutes=1)
+        return moments
+
+    def test_default_and_custom(self):
+        rules = alerts.DEFAULT + [{"days": 2, "time": "20:00"}]
+        self.store.add({"title": "A", "due": "2026-12-30T23:59", "reminders": rules})
+        found = self.count_alerts(datetime(2026, 12, 28, 19, 0), datetime(2026, 12, 31, 1, 0))
+        self.assertEqual(found, ["28 20:00", "29 23:59", "30 22:59", "30 23:59"])
+
+    def test_reopened_app_alerts_once(self):
+        self.store.add({"title": "A", "due": "2026-12-30T23:59"})
+        self.store.take_alerts(datetime(2026, 12, 29, 8, 0))
+        self.assertEqual(len(self.store.take_alerts(datetime(2026, 12, 30, 23, 30))), 1)
+        self.assertEqual(self.store.take_alerts(datetime(2026, 12, 30, 23, 31)), [])
+
+    def test_alert_after_deadline_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.store.add({"title": "A", "due": "2026-12-30T10:00",
+                            "reminders": [{"days": 0, "time": "20:00"}]})
 
 
 if __name__ == "__main__":

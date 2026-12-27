@@ -85,6 +85,7 @@ dialog{border:0;border-radius:44px;padding:38px 40px 30px;width:min(500px,86vw);
 dialog[open]{animation:grow .2s ease-out}@keyframes grow{from{transform:scale(.55);opacity:0}}dialog::backdrop{background:rgba(59,42,30,.4)}
 dialog h2{font-size:26px;overflow-wrap:anywhere}dialog p{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}dialog .steps{margin-top:16px}dialog .end{margin-top:24px}dialog .steps input:checked+span{color:inherit}
 #labbox{background:var(--beige);border-radius:12px;padding:14px 16px 4px;margin-top:4px}#labbox>.end{margin-bottom:12px}
+.al{display:grid;gap:9px}.al label{display:flex;gap:10px;cursor:pointer}.al-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.al-row input[type=number]{width:74px}.al-row input[type=time]{width:128px}
 .lab-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 12px;align-items:center;border-top:1px solid var(--line);padding:14px 0}
 .sw{display:flex;gap:5px;flex-wrap:wrap}.sw button{width:24px;height:24px;border-radius:50%;border:0;padding:0}.sw button[aria-pressed=true]{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--brown)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -128,7 +129,7 @@ let doneOpen=false;
 async function remove(t,scope){const undo=await api('delete',{id:t.id,scope});if($('#big').open)$('#big').close();if(editing){editing=null;tab='home'}await show();toast(undo.ids.length>1?`Đã xóa ${undo.ids.length} lần lặp`:'Đã xóa','Hoàn tác',()=>run(api('restore',{undo}).then(show)))}
 function askRemove(t){if(!t.series_id)return remove(t,'one');bigId=t.id;const d=$('#big');d.style.background='#fff';d.innerHTML=`<h2>Xóa việc lặp lại</h2><p>${esc(t.title)}, ${REP[t.repeat].toLowerCase()}</p><div class="end"><button class="btn main" data-act="delone">Chỉ lần này</button><button class="btn" data-act="delall">Lần này và các lần sau</button><button class="btn" data-act="bigclose">Hủy</button></div>`;if(!d.open)d.showModal()}
 let bigId=null;
-function big(t){bigId=t.id;const d=$('#big');d.style.background=color(t.course);d.innerHTML=`<h2>${esc(t.title)}</h2><p><b>${t.due.slice(11)}, ${rel(t.due.slice(0,10))} ${dm(t.due.slice(0,10))}</b>${t.due<nowIso()?' (quá hạn)':''}${t.course?'<br>'+esc(t.course):''}${t.repeat?'<br>'+REP[t.repeat]:''}</p><p>${t.notes?esc(t.notes):'Chưa có mô tả.'}</p>${t.subtasks.length?'<div class="steps">'+t.subtasks.map((x,i)=>`<label><input type="checkbox" data-act="bigstep" data-i="${i}" ${x.done?'checked':''}><span>${esc(x.title)}</span></label>`).join('')+'</div>':''}<div class="end"><button class="btn main" data-act="bigdone">Đã xong</button><button class="btn" data-act="bigedit">Sửa</button><button class="btn" data-act="bigdel" style="color:var(--late)">Xóa</button><button class="btn" data-act="bigclose">Đóng</button></div>`;if(!d.open)d.showModal()}
+function big(t){bigId=t.id;const d=$('#big');d.style.background=color(t.course);d.innerHTML=`<h2>${esc(t.title)}</h2><p><b>${t.due.slice(11)}, ${rel(t.due.slice(0,10))} ${dm(t.due.slice(0,10))}</b>${t.due<nowIso()?' (quá hạn)':''}${t.course?'<br>'+esc(t.course):''}${t.repeat?'<br>'+REP[t.repeat]:''}</p><p>${t.notes?esc(t.notes):'Chưa có mô tả.'}</p><p style="font-size:14px">${t.reminders.length?'Nhắc: '+esc(t.reminders.map(alText).join(', ')):'Không nhắc'}</p>${t.subtasks.length?'<div class="steps">'+t.subtasks.map((x,i)=>`<label><input type="checkbox" data-act="bigstep" data-i="${i}" ${x.done?'checked':''}><span>${esc(x.title)}</span></label>`).join('')+'</div>':''}<div class="end"><button class="btn main" data-act="bigdone">Đã xong</button><button class="btn" data-act="bigedit">Sửa</button><button class="btn" data-act="bigdel" style="color:var(--late)">Xóa</button><button class="btn" data-act="bigclose">Đóng</button></div>`;if(!d.open)d.showModal()}
 $('#big').addEventListener('click',e=>{if(e.target===e.currentTarget){const b=e.target.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)e.target.close()}});
 let sure=null;
 function labBox(msg,val=''){$('#labbox').innerHTML=`<div class="end"><input id="labname" aria-label="Tên nhãn mới" placeholder="Ví dụ: Prob Stat" autocomplete="off" value="${esc(val)}" style="flex:1;width:auto"><button type="button" class="btn" data-act="labadd">Tạo nhãn</button></div><p class="err" role="alert" style="margin-top:8px" ${msg?'':'hidden'}>${esc(msg)}</p>
@@ -153,6 +154,11 @@ async function show(){const n=++seq;S=await api('state');if(!day)day=S.today;if(
 sure=null;view.classList.toggle('wide',tab==='home');
 if(tab==='home'){const r=await api('dashboard',{span,day});if(n!==seq)return;home(r)}
 else if(tab==='add')form();else shots()}
+const MARK={1440:'Trước 1 ngày',60:'Trước 1 giờ',0:'Đúng giờ hạn'},DEF=[1440,60,0];
+const alRow=(x={days:1,time:'20:00'})=>`<div class="al-row"><span>Trước</span><input type="number" min="0" max="60" data-ald aria-label="Số ngày trước hạn" value="${x.days}"><span>ngày, lúc</span><input type="time" data-alt aria-label="Giờ nhắc" value="${x.time}"><button type="button" class="link" data-act="rmal">Bỏ</button></div>`;
+const alText=a=>'minutes' in a?MARK[a.minutes].toLowerCase():(a.days?`trước ${a.days} ngày`:'cùng ngày')+' lúc '+a.time;
+function alField(list){const on=list?list.filter(a=>'minutes' in a).map(a=>a.minutes):DEF;return `<div><div class="lab" style="margin-bottom:8px">Nhắc</div><div class="al">${DEF.map(m=>`<label><input type="checkbox" data-alm="${m}" ${on.includes(m)?'checked':''}><span>${MARK[m]}</span></label>`).join('')}<div id="als" class="al">${(list||[]).filter(a=>!('minutes' in a)).map(alRow).join('')}</div></div><div class="end" style="margin-top:12px"><button type="button" class="btn" data-act="addal">Thêm mốc nhắc</button><button type="button" class="link" data-act="testal">Gửi thử thông báo</button></div><p class="hint" style="margin-top:8px">Thông báo hiện trên Mac khi app đang mở. Thu nhỏ cửa sổ vẫn nhắc, đóng app thì không.</p></div>`}
+const alVal=()=>[...[...document.querySelectorAll('[data-alm]:checked')].map(x=>({minutes:+x.dataset.alm})),...[...document.querySelectorAll('.al-row')].map(r=>({days:r.querySelector('[data-ald]').value,time:r.querySelector('[data-alt]').value.slice(0,5)}))];
 const stepRow=(x={title:'',done:false})=>`<div class="step-row"><input data-step data-done="${x.done?1:''}" aria-label="Việc nhỏ" value="${esc(x.title)}" placeholder="Ví dụ: đọc đề, làm nháp"><button type="button" class="btn" data-act="rmstep">Bỏ</button></div>`;
 function form(){const t=editing,c=false,ser=t&&t.series_id,dis=c?'disabled':'';
 view.innerHTML=`<div class="head"><div><h2>${t?'Sửa việc':'Thêm deadline'}</h2></div></div>
@@ -162,13 +168,14 @@ view.innerHTML=`<div class="head"><div><h2>${t?'Sửa việc':'Thêm deadline'}<
 ${ser?`<div class="f"><label for="scope">Áp dụng cho</label><select id="scope"><option value="one">Chỉ lần này</option><option value="future">Lần này và các lần sau</option></select></div>`:''}
 ${c?'':`<div class="row" id="reprow"><div class="f"><label for="repeat">Lặp lại</label><select id="repeat"><option value="">Không lặp</option>${Object.entries(REP).map(([k,v])=>`<option value="${k}" ${t?.repeat===k?'selected':''}>${v}</option>`).join('')}</select></div><div class="f" id="untilbox"><label for="until">Lặp đến ngày (có thể bỏ trống)</label><input id="until" type="date" value="${t?.until||''}"></div></div>`}
 <div><div class="lab" style="margin-bottom:6px">Việc nhỏ</div><div id="steps">${(t?.subtasks||[]).map(stepRow).join('')}</div><button type="button" class="btn" data-act="addstep">Thêm việc nhỏ</button></div>
+${alField(t?.reminders)}
 <div class="f"><label for="notes">Mô tả</label><textarea id="notes">${esc(t?.notes)}</textarea></div>
 <p class="err" id="err" role="alert" hidden></p>
 <div class="end"><button class="btn main">${t?'Lưu thay đổi':'Thêm deadline'}</button>${t?'<button type="button" class="btn" data-act="cancel">Hủy</button><button type="button" class="link" data-act="delete" style="margin-left:auto;color:var(--late)">Xóa việc này</button>':''}</div></form>`;
 const fix=()=>{if(c)return;const one=ser&&$('#scope').value==='one';$('#reprow').hidden=one;$('#untilbox').hidden=!$('#repeat').value};
 if(!c){$('#repeat').onchange=fix;if(ser)$('#scope').onchange=fix;fix()}
 $('#form').onsubmit=async e=>{e.preventDefault();const b=e.submitter||$('.btn.main');b.disabled=true;
-const v=id=>$('#'+id)?.value||'',data={title:v('title'),course:labelVal('course'),notes:v('notes'),due:v('date')&&v('time')?v('date')+'T'+v('time').slice(0,5):'',repeat:v('repeat'),until:v('repeat')?v('until'):'',subtasks:[...document.querySelectorAll('[data-step]')].map(x=>({title:x.value,done:!!x.dataset.done}))};
+const v=id=>$('#'+id)?.value||'',data={title:v('title'),course:labelVal('course'),notes:v('notes'),due:v('date')&&v('time')?v('date')+'T'+v('time').slice(0,5):'',repeat:v('repeat'),until:v('repeat')?v('until'):'',reminders:alVal(),subtasks:[...document.querySelectorAll('[data-step]')].map(x=>({title:x.value,done:!!x.dataset.done}))};
 try{if(t)await api('update',{id:t.id,data,scope:v('scope')||'one'});else await api('add',{data});
 {const x=data.due.slice(0,10),e=shift(day,6);if(span==='day'||x<day||x>e)day=span==='week'&&x>=S.today&&x<=shift(S.today,6)?S.today:x}editing=null;tab='home';await show();toast(t?'Đã lưu thay đổi':'Đã thêm deadline')}catch(x){b.disabled=false;$('#err').textContent=x.message;$('#err').hidden=false}};
 if(!t)$('#title').focus()}
@@ -198,6 +205,7 @@ async step(){await api('subtask',{id,index:Number(b.dataset.i),done:b.checked});
 async edit(){editing=t;tab='add';await show();$('main').scrollTop=0},
 async cancel(){editing=null;tab='home';await show()},
 async addstep(){$('#steps').insertAdjacentHTML('beforeend',stepRow());$('#steps').lastElementChild.querySelector('input').focus()},
+async addal(){$('#als').insertAdjacentHTML('beforeend',alRow());$('#als').lastElementChild.querySelector('input').focus()},async rmal(){b.closest('.al-row').remove()},async testal(){await api('test_alert');toast('Đã gửi. Không thấy thì bật thông báo cho Script Editor trong System Settings, Notifications.')},
 async rmstep(){b.closest('.step-row').remove()},
 delete(){return remove(editing,$('#scope')?.value||'one')}};
 if(go[a])run(Promise.resolve(go[a]()))});

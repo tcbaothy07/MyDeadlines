@@ -3,9 +3,12 @@ import base64
 import fcntl
 import os
 import sys
-from datetime import date, timedelta
+import threading
+import time
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import alerts
 import shot
 from store import COLORS, Store
 
@@ -84,6 +87,13 @@ class Api:
     def _cmd_restore(self, undo):
         self._store.restore(undo)
 
+    def _cmd_test_alert(self):
+        """Hiện thử một thông báo."""
+        try:
+            alerts.notify("Deadline", "Thông báo đang hoạt động.")
+        except Exception:
+            raise ValueError("Mac chưa hiện được thông báo.")
+
     def _cmd_read_shot(self, image=None):
         """Đọc ảnh được chọn, hoặc ảnh trong clipboard nếu không có ảnh nào."""
         raw = base64.b64decode(image) if image else shot.clipboard_image()
@@ -91,6 +101,28 @@ class Api:
         if not items:
             raise ValueError("Không thấy bài nào trong ảnh. Chụp rõ tên bài và hạn nộp nhé.")
         return items
+
+
+def alert_loop(store):
+    """Cứ 20 giây kiểm tra xem có mốc nhắc nào tới giờ không."""
+    while True:
+        try:
+            for title, text in store.take_alerts(datetime.now()):
+                alerts.notify(title, text)
+        except Exception as error:
+            print("Lỗi nhắc:", repr(error), file=sys.stderr)
+        time.sleep(20)
+
+
+def keep_awake():
+    """Không cho macOS làm chậm app khi cửa sổ bị ẩn, để nhắc đúng giờ."""
+    try:
+        from Foundation import NSProcessInfo
+        allow_sleep = 0x00FFFFFF & ~(1 << 20)  # máy vẫn được ngủ bình thường
+        return NSProcessInfo.processInfo().beginActivityWithOptions_reason_(
+            allow_sleep, "Nhắc deadline đúng giờ")
+    except Exception:
+        return None
 
 
 def only_one(lock_path):
@@ -141,11 +173,15 @@ def main():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     lock_file = only_one(DATA_DIR / "app.lock")
     set_mac_name()
-    api = Api(Store(DATA_DIR / "deadline.db"))
+    store = Store(DATA_DIR / "deadline.db")
+    api = Api(store)
+    activity = keep_awake()  # giữ biến này cho tới khi đóng app
+    threading.Thread(target=alert_loop, args=(store,), daemon=True).start()
     page = (HERE / "ui" / "index.html").read_text(encoding="utf-8")
     webview.create_window("Deadline", html=page, js_api=api, width=1020, height=740,
                           min_size=(720, 520), background_color="#FFFFFF", text_select=True)
     webview.start(set_mac_icon)
+    del activity
     lock_file.close()
 
 
