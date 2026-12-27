@@ -1,8 +1,10 @@
 # Deadline
 
-A small macOS app for keeping track of assignments and to-dos. Everything is stored locally; there is no account and no server. The interface is in Vietnamese.
+A small macOS app for keeping track of assignments and to-dos. Everything is stored locally; there is no account and no server. The interface is available in English and Vietnamese, with light and dark themes.
 
 ![Dashboard](docs/dashboard.png)
+
+![Study plan in dark mode](docs/exam-dark.png)
 
 ## Features
 
@@ -11,6 +13,7 @@ A small macOS app for keeping track of assignments and to-dos. Everything is sto
 - **From a screenshot**: paste a screenshot of an assignment page (Canvas, for example). The app reads the title, course code and due date, and you check them before saving. Text recognition runs on the Mac with Apple's Vision framework, so images never leave the computer.
 - **Reminders**: macOS notifications one day before, one hour before and at the deadline. Each can be turned off per task, and you can add your own, such as two days before at 20:00. The app must be running, but its window can be minimised.
 - **Exam season**: add exams with a countdown shown on the dashboard, list the chapters and slides to study, and the app spreads them over the days left. Earlier exams come first, busy days get less, and the last day is kept for review. Missed parts move to the remaining days. Exam timetables can be read from a screenshot.
+- **Language and theme**: switch between English and Vietnamese, light and dark, from the sidebar.
 - **Labels**: create, rename and recolour labels for courses or projects.
 
 ## Install
@@ -34,7 +37,8 @@ The script creates a virtual environment, installs the dependencies, and puts `D
 | `app/shot.py` | Reads a screenshot and finds titles and due dates |
 | `app/alerts.py` | Works out reminder times and shows notifications |
 | `app/exams.py` | Exams, study topics and the study planner |
-| `app/ui/index.html` | Interface (HTML, CSS and JavaScript) |
+| `app/texts.py` | English translations for messages written in Python |
+| `app/ui/` | Interface: `index.html`, `style.css`, `app.js`, and translations in `i18n.js` |
 | `cai-dat.command` | Installer |
 | `tests/` | Unit tests |
 

@@ -136,6 +136,18 @@ class Store:
         with self.lock:
             return self._select("done=0 AND due<?", (today,))
 
+    # ---------- Cài đặt ----------
+    def get_setting(self, key, default=""):
+        """Đọc một cài đặt."""
+        with self.lock:
+            row = self.db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else default
+
+    def set_setting(self, key, value):
+        """Lưu một cài đặt."""
+        with self.lock, self.db:
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (key, value))
+
     # ---------- Lời nhắc ----------
     def take_alerts(self, now):
         """Lấy các thông báo tới giờ. Mỗi mốc chỉ được lấy một lần."""
@@ -149,8 +161,9 @@ class Store:
             tasks = self._select("done=0 AND due>=? AND due<=?",
                                  ((now - timedelta(days=1)).strftime(FMT),
                                   (now + timedelta(days=alerts.MAX_DAYS + 1)).strftime(FMT)))
-        messages = alerts.find_due_alerts(tasks + self.exams.alert_tasks(now), last, now)
-        return messages + self.exams.study_alert(last, now)
+        lang = self.get_setting("lang", "vi")
+        messages = alerts.find_due_alerts(tasks + self.exams.alert_tasks(now), last, now, lang)
+        return messages + self.exams.study_alert(last, now, lang)
 
     # ---------- Nhãn (môn học, nhóm việc) ----------
     def labels(self):

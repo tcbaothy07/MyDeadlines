@@ -11,8 +11,10 @@ from pathlib import Path
 import alerts
 import shot
 from store import COLORS, Store
+from texts import tr
 
 HERE = Path(__file__).resolve().parent
+CHOICES = {"lang": ("vi", "en"), "theme": ("light", "dark")}
 DATA_DIR = Path.home() / "Library" / "Application Support" / "Deadline"
 
 
@@ -28,14 +30,25 @@ class Api:
             command = getattr(self, "_cmd_" + name)
             return {"ok": True, "data": command(**(args or {}))}
         except ValueError as error:
-            return {"ok": False, "error": str(error)}
+            return {"ok": False, "error": tr(str(error), self._lang())}
         except Exception as error:
             print("Lỗi", name, repr(error), file=sys.stderr)
-            return {"ok": False, "error": "App gặp lỗi: " + str(error)}
+            return {"ok": False, "error": tr("App gặp lỗi: ", self._lang()) + str(error)}
+
+    def _lang(self):
+        """Ngôn ngữ đang chọn."""
+        return self._store.get_setting("lang", "vi")
+
+    def _cmd_pref(self, key, value):
+        """Đổi ngôn ngữ hoặc giao diện sáng, tối."""
+        if value not in CHOICES.get(key, ()):
+            raise ValueError("Cài đặt không hợp lệ.")
+        self._store.set_setting(key, value)
 
     def _cmd_state(self):
         return {"today": date.today().isoformat(), "labels": self._store.labels(),
-                "colors": COLORS}
+                "colors": COLORS, "lang": self._lang(),
+                "theme": self._store.get_setting("theme", "light")}
 
     def _cmd_dashboard(self, span, day):
         """Việc trong một ngày hoặc 7 ngày, kèm việc quá hạn nếu đang xem hôm nay."""
@@ -140,7 +153,7 @@ class Api:
     def _cmd_test_alert(self):
         """Hiện thử một thông báo."""
         try:
-            alerts.notify("Deadline", "Thông báo đang hoạt động.")
+            alerts.notify("Deadline", tr("Thông báo đang hoạt động.", self._lang()))
         except Exception:
             raise ValueError("Mac chưa hiện được thông báo.")
 
@@ -216,6 +229,19 @@ def set_mac_icon():
         pass
 
 
+def build_page():
+    """Gộp HTML, CSS và JavaScript thành một trang để đưa vào cửa sổ."""
+    folder = HERE / "ui"
+    page = (folder / "index.html").read_text(encoding="utf-8")
+    style = (folder / "style.css").read_text(encoding="utf-8")
+    page = page.replace('<link rel="stylesheet" href="style.css">', "<style>" + style + "</style>")
+    for name in ("i18n.js", "app.js"):
+        script = (folder / name).read_text(encoding="utf-8")
+        page = page.replace('<script src="' + name + '"></script>',
+                            "<script>" + script + "</script>")
+    return page
+
+
 def main():
     """Khởi động app."""
     import webview
@@ -227,9 +253,9 @@ def main():
     api = Api(store)
     activity = keep_awake()  # giữ biến này cho tới khi đóng app
     threading.Thread(target=alert_loop, args=(store,), daemon=True).start()
-    page = (HERE / "ui" / "index.html").read_text(encoding="utf-8")
-    webview.create_window("Deadline", html=page, js_api=api, width=1020, height=740,
-                          min_size=(720, 520), background_color="#FFFFFF", text_select=True)
+    background = "#1D1712" if store.get_setting("theme") == "dark" else "#FFFFFF"
+    webview.create_window("Deadline", html=build_page(), js_api=api, width=1020, height=740,
+                          min_size=(720, 520), background_color=background, text_select=True)
     webview.start(set_mac_icon)
     del activity
     lock_file.close()

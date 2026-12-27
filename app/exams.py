@@ -2,6 +2,8 @@
 import re
 from datetime import date, datetime, timedelta
 
+from texts import tr
+
 FMT = "%Y-%m-%dT%H:%M"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS exams (
@@ -289,11 +291,11 @@ class Exams:
         result = []
         for exam in self.all(now):
             if not exam["past"]:
-                result.append({"title": "Thi " + exam["course"], "due": exam["at"], "word": "thi lúc",
+                result.append({"title": exam["course"], "due": exam["at"], "exam": True,
                                "course": exam["room"], "reminders": EXAM_ALERTS})
         return result
 
-    def study_alert(self, last, now):
+    def study_alert(self, last, now, lang="vi"):
         """Thông báo buổi tối nếu hôm nay còn phần chưa học."""
         moment = now.replace(hour=STUDY_ALERT_HOUR, minute=0, second=0, microsecond=0)
         if not last < moment <= now:
@@ -303,8 +305,9 @@ class Exams:
         for group in self.study(self.all(now), today, today):
             for topic in group["items"]:
                 if not topic["done"]:
-                    left.append(group["course"] + ": " + topic["title"])
+                    title = tr(topic["title"], lang) if topic["review"] else topic["title"]
+                    left.append(group["course"] + ": " + title)
         if not left:
             return []
         text = ", ".join(left[:3]) + ("…" if len(left) > 3 else "")
-        return [("Hôm nay còn %d phần chưa học" % len(left), text)]
+        return [(tr("Hôm nay còn %d phần chưa học", lang) % len(left), text)]

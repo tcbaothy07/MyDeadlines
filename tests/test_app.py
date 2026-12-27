@@ -1,4 +1,5 @@
 """Test phần đọc ảnh và phần lưu việc. Chạy: python3 -m unittest discover tests"""
+import re
 import sys
 import tempfile
 import unittest
@@ -9,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 import alerts
 import exams
 import shot
+import texts
 from store import Store, occurrence
 
 NOW = datetime(2026, 12, 27, 19, 0)
@@ -156,6 +158,21 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual([found[0]["course"], found[0]["at"], found[0]["room"]],
                          ["MATH2010", "2027-01-04T08:00", "C201"])
         self.assertEqual([found[1]["course"], found[1]["at"]], ["Databases", "2027-01-06T13:30"])
+
+
+class TranslationTest(unittest.TestCase):
+    """Chế độ tiếng Anh."""
+
+    def test_every_error_is_translated(self):
+        folder = Path(__file__).resolve().parent.parent / "app"
+        for path in folder.glob("*.py"):
+            for message in re.findall(r'ValueError\(\s*"([^"]+)"', path.read_text(encoding="utf-8")):
+                self.assertIn(message, texts.EN, path.name)
+
+    def test_english_time_left(self):
+        due = datetime(2026, 12, 30, 10, 0)
+        self.assertEqual(alerts.time_left(due, datetime(2026, 12, 29, 9, 0), "en"),
+                         "1 day 1 hour left")
 
 
 if __name__ == "__main__":

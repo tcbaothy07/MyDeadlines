@@ -2,6 +2,8 @@
 import subprocess
 from datetime import datetime, timedelta
 
+from texts import short_date, tr
+
 FMT = "%Y-%m-%dT%H:%M"
 # Ba mốc bật sẵn: trước 1 ngày, trước 1 giờ, đúng giờ hạn
 DEFAULT = [{"minutes": 1440}, {"minutes": 60}, {"minutes": 0}]
@@ -36,35 +38,37 @@ def clean_rules(rules, due_text):
             except (TypeError, ValueError):
                 raise ValueError("Điền đủ số ngày và giờ cho lời nhắc.")
             if not 0 <= days <= MAX_DAYS:
-                raise ValueError("Số ngày nhắc trước phải từ 0 đến %d." % MAX_DAYS)
+                raise ValueError("Số ngày nhắc trước phải từ 0 đến 60.")
             clean = {"days": days, "time": time}
             if alert_time(due, clean) > due:
-                raise ValueError("Giờ nhắc %s cùng ngày đang muộn hơn hạn nộp." % time)
+                raise ValueError("Có giờ nhắc cùng ngày muộn hơn hạn nộp.")
         if clean not in result:
             result.append(clean)
     if len(result) > MAX_ALERTS:
-        raise ValueError("Mỗi việc có tối đa %d lời nhắc." % MAX_ALERTS)
+        raise ValueError("Mỗi việc có tối đa 10 lời nhắc.")
     return result
 
 
-def time_left(due, now):
+def time_left(due, now, lang="vi", exam=False):
     """Viết khoảng thời gian còn lại bằng chữ."""
     minutes = round((due - now).total_seconds() / 60)
     if minutes <= 0:
-        return "Tới hạn rồi"
+        return tr("Tới giờ thi" if exam else "Tới hạn rồi", lang)
     days, rest = divmod(minutes, 1440)
     hours, rest = divmod(rest, 60)
     parts = []
-    if days:
-        parts.append("%d ngày" % days)
-    if hours:
-        parts.append("%d giờ" % hours)
-    if rest and not days:
-        parts.append("%d phút" % rest)
+    for amount, vi, en in ((days, "ngày", "day"), (hours, "giờ", "hour"),
+                           (0 if days else rest, "phút", "minute")):
+        if amount and lang == "en":
+            parts.append("%d %s%s" % (amount, en, "" if amount == 1 else "s"))
+        elif amount:
+            parts.append("%d %s" % (amount, vi))
+    if lang == "en":
+        return " ".join(parts) + " left"
     return "Còn " + " ".join(parts)
 
 
-def find_due_alerts(tasks, last, now):
+def find_due_alerts(tasks, last, now, lang="vi"):
     """Tìm thông báo có giờ nhắc nằm sau lần kiểm tra trước và tới lúc này.
 
     Nếu app vừa mở lại sau một lúc tắt, mỗi việc chỉ báo một lần,
@@ -77,17 +81,20 @@ def find_due_alerts(tasks, last, now):
             continue
         for rule in task["reminders"]:
             if last < alert_time(due, rule) <= now:
-                text = "%s, %s %s" % (time_left(due, now), task.get("word", "hạn"),
-                                      due.strftime("%H:%M %d/%m"))
+                exam = task.get("exam", False)
+                text = "%s, %s %s %s" % (time_left(due, now, lang, exam),
+                                         tr("thi lúc" if exam else "hạn", lang),
+                                         due.strftime("%H:%M"), short_date(due, lang))
                 if task["course"]:
                     text += " · " + task["course"]
-                messages.append((task["title"], text))
+                title = tr("Thi ", lang) + task["title"] if exam else task["title"]
+                messages.append((title, text))
                 break
     if len(messages) > 4:
         names = []
         for title, _ in messages[:3]:
             names.append(title)
-        return [("%d việc sắp tới hạn" % len(messages), ", ".join(names) + "…")]
+        return [(tr("%d việc sắp tới hạn", lang) % len(messages), ", ".join(names) + "…")]
     return messages
 
 
