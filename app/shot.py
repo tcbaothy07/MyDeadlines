@@ -151,6 +151,59 @@ def parse(lines, now=None):
     return result
 
 
+def make_rows(lines):
+    """Gom các ô chữ nằm ngang hàng thành một dòng của bảng."""
+    rows = []
+    for line in sorted(lines, key=lambda item: item["top"]):
+        middle = line["top"] + line["height"] / 2
+        if rows and abs(middle - rows[-1]["middle"]) < line["height"] * 0.7:
+            rows[-1]["cells"].append(line)
+        else:
+            rows.append({"middle": middle, "cells": [line]})
+    for row in rows:
+        row["cells"].sort(key=lambda item: item["left"])
+    return rows
+
+
+def parse_exams(lines, names, now=None):
+    """Tìm các môn trong ảnh lịch thi. names là những nhãn đã có trong app."""
+    now = now or datetime.now()
+    result = []
+    before = ""
+    for row in make_rows(lines):
+        texts = []
+        for cell in row["cells"]:
+            texts.append(cell["text"].strip())
+        text = "  ".join(texts)
+        day = find_date(text, now) if re.search(r"\d", text) else None
+        if day is None:
+            before = text
+            continue
+        course = ""
+        # Ưu tiên nhãn đã có, rồi tới mã môn, rồi tới ô chữ dài nhất
+        for source in (text, before):
+            for name in names:
+                if name.casefold() in source.casefold():
+                    course = course or name
+            match = COURSE_RE.search(source)
+            if match and not course:
+                course = match.group(1).replace(" ", "")
+        if not course:
+            for part in texts:
+                letters = re.findall(r"[^\W\d_]", part)
+                if len(letters) > 4 and find_date(part, now) is None and len(part) > len(course):
+                    course = part
+        course = course or before
+        moment = find_time(text)
+        hour, minute = moment or (8, 0)
+        room = re.search(r"(?:room|phòng|p\.)\s*:?\s*([A-Z]?\.?\d+\w*)|\b([A-Z]\d{3,4})\b", text, re.I)
+        result.append({"course": course, "guessed": moment is None,
+                       "at": day.replace(hour=hour, minute=minute).strftime("%Y-%m-%dT%H:%M"),
+                       "room": (room.group(1) or room.group(2)) if room else ""})
+        before = ""
+    return result
+
+
 def make_item(title, course, item):
     """Đóng gói một bài cho giao diện."""
     due, guessed = "", False

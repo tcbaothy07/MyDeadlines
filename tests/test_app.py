@@ -2,11 +2,12 @@
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 import alerts
+import exams
 import shot
 from store import Store, occurrence
 
@@ -113,6 +114,48 @@ class AlertTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.add({"title": "A", "due": "2026-12-30T10:00",
                             "reminders": [{"days": 0, "time": "20:00"}]})
+
+
+class PlannerTest(unittest.TestCase):
+    """Chia phần học ra từng ngày."""
+
+    def test_ranges_are_expanded(self):
+        found = exams.split_topics("Chương 1-3\n\nChương 4 slide 1-40\nĐề năm ngoái")
+        self.assertEqual(found, ["Chương 1", "Chương 2", "Chương 3", "Chương 4 slide 1-40",
+                                 "Đề năm ngoái"])
+
+    def test_last_day_is_for_review(self):
+        exam = {"at": "2027-01-04T08:00", "start_day": "2026-12-27", "review_days": 1}
+        days, review = exams.study_days(exam, date(2026, 12, 30))
+        self.assertEqual((days[0], days[-1]), (date(2026, 12, 30), date(2027, 1, 2)))
+        self.assertEqual(review, [date(2027, 1, 3)])
+
+    def test_exam_tomorrow_still_gets_a_day(self):
+        exam = {"at": "2026-12-31T08:00", "start_day": "2026-12-30", "review_days": 1}
+        self.assertEqual(exams.study_days(exam, date(2026, 12, 30)), ([date(2026, 12, 30)], []))
+
+    def test_busy_days_get_less_and_order_is_kept(self):
+        days = [date(2026, 12, 28), date(2026, 12, 29), date(2026, 12, 30)]
+        topics = []
+        for number in range(6):
+            topics.append({"id": number, "size": 2})
+        plan = exams.share_out(topics, days, {days[1]: 6})
+        order = list(plan.values())
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(order.count(days[1]), 0)
+        self.assertEqual(order.count(days[0]), 3)
+
+    def test_exam_table_from_screenshot(self):
+        cells = []
+        for row, texts in enumerate([["Course", "Date", "Time", "Room"],
+                                     ["MATH2010 Probability", "04/01/2027", "08:00 - 10:00", "C201"],
+                                     ["COMP3030 Databases", "06/01/2027", "13:30", "E305"]]):
+            for column, text in enumerate(texts):
+                cells.append({"text": text, "height": 0.02, "top": row * 0.1, "left": column * 0.2})
+        found = shot.parse_exams(cells, ["Databases"], NOW)
+        self.assertEqual([found[0]["course"], found[0]["at"], found[0]["room"]],
+                         ["MATH2010", "2027-01-04T08:00", "C201"])
+        self.assertEqual([found[1]["course"], found[1]["at"]], ["Databases", "2027-01-06T13:30"])
 
 
 if __name__ == "__main__":

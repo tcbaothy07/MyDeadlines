@@ -52,7 +52,57 @@ class Api:
                 done.append(task)
             else:
                 todo.append(task)
-        return {"tasks": todo, "done": done, "start": day, "end": end}
+        exams = self._store.exams.all(datetime.now())
+        coming = []
+        for exam in exams:
+            if not exam["past"]:
+                coming.append(exam)
+        return {"tasks": todo, "done": done, "start": day, "end": end, "exams": coming,
+                "study": self._store.exams.study(exams, day, end)}
+
+    # ---------- Mùa thi ----------
+    def _cmd_exams(self):
+        exams = self._store.exams.all(datetime.now())
+        return {"exams": exams, "study": self._store.exams.study(
+            exams, date.today().isoformat(), "9999-12-31")}
+
+    def _cmd_exam_save(self, data, id=None):
+        return self._store.exams.save(data, id)
+
+    def _cmd_exam_add_many(self, items):
+        for item in items:
+            self._store.exams.check(item)
+        for item in items:
+            self._store.exams.save(item)
+
+    def _cmd_exam_delete(self, id, deleted=True):
+        self._store.exams.set_deleted(id, deleted)
+
+    def _cmd_topics_add(self, id, text):
+        self._store.exams.add_topics(id, text)
+
+    def _cmd_topic_done(self, id, done):
+        self._store.exams.set_done(id, done)
+
+    def _cmd_topic_size(self, id, size):
+        self._store.exams.set_size(id, size)
+
+    def _cmd_topic_delete(self, id):
+        self._store.exams.delete_topic(id)
+
+    def _cmd_replan(self):
+        self._store.exams.replan()
+
+    def _cmd_read_exam_shot(self, image=None):
+        """Đọc ảnh chụp lịch thi."""
+        raw = base64.b64decode(image) if image else shot.clipboard_image()
+        names = []
+        for label in self._store.labels():
+            names.append(label["name"])
+        items = shot.parse_exams(shot.read_text(raw), names)
+        if not items:
+            raise ValueError("Không thấy ngày thi nào trong ảnh. Chụp rõ cột môn, ngày và giờ nhé.")
+        return items
 
     def _cmd_label_add(self, name):
         self._store.add_label(name)

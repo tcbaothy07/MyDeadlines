@@ -6,6 +6,7 @@ import threading
 from datetime import date, datetime, timedelta
 
 import alerts
+from exams import Exams
 
 FMT = "%Y-%m-%dT%H:%M"
 HORIZON_DAYS = 60  # tạo sẵn việc lặp lại trong 60 ngày tới
@@ -72,6 +73,7 @@ class Store:
         self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self.exams = Exams(self)
         self._upgrade()
 
     def _upgrade(self):
@@ -147,7 +149,8 @@ class Store:
             tasks = self._select("done=0 AND due>=? AND due<=?",
                                  ((now - timedelta(days=1)).strftime(FMT),
                                   (now + timedelta(days=alerts.MAX_DAYS + 1)).strftime(FMT)))
-        return alerts.find_due_alerts(tasks, last, now)
+        messages = alerts.find_due_alerts(tasks + self.exams.alert_tasks(now), last, now)
+        return messages + self.exams.study_alert(last, now)
 
     # ---------- Nhãn (môn học, nhóm việc) ----------
     def labels(self):
@@ -207,7 +210,7 @@ class Store:
             if same and same["id"] != label_id:
                 raise ValueError("Đã có nhãn này rồi.")
             self.db.execute("UPDATE labels SET name=?, color=? WHERE id=?", (name, color, label_id))
-            for table in ("tasks", "series"):
+            for table in ("tasks", "series", "exams"):
                 self.db.execute("UPDATE " + table + " SET course=? WHERE course=?",
                                 (name, old["name"]))
 

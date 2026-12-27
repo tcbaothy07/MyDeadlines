@@ -10,6 +10,7 @@ A small macOS app for keeping track of assignments and to-dos. Everything is sto
 - **Add a deadline**: date and time, label, description, subtasks, and daily, weekly, biweekly or monthly repeats.
 - **From a screenshot**: paste a screenshot of an assignment page (Canvas, for example). The app reads the title, course code and due date, and you check them before saving. Text recognition runs on the Mac with Apple's Vision framework, so images never leave the computer.
 - **Reminders**: macOS notifications one day before, one hour before and at the deadline. Each can be turned off per task, and you can add your own, such as two days before at 20:00. The app must be running, but its window can be minimised.
+- **Exam season**: add exams with a countdown shown on the dashboard, list the chapters and slides to study, and the app spreads them over the days left. Earlier exams come first, busy days get less, and the last day is kept for review. Missed parts move to the remaining days. Exam timetables can be read from a screenshot.
 - **Labels**: create, rename and recolour labels for courses or projects.
 
 ## Install
@@ -32,6 +33,7 @@ The script creates a virtual environment, installs the dependencies, and puts `D
 | `app/store.py` | Saves tasks, labels and repeats in SQLite |
 | `app/shot.py` | Reads a screenshot and finds titles and due dates |
 | `app/alerts.py` | Works out reminder times and shows notifications |
+| `app/exams.py` | Exams, study topics and the study planner |
 | `app/ui/index.html` | Interface (HTML, CSS and JavaScript) |
 | `cai-dat.command` | Installer |
 | `tests/` | Unit tests |

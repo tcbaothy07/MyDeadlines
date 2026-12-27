@@ -77,7 +77,8 @@ def find_due_alerts(tasks, last, now):
             continue
         for rule in task["reminders"]:
             if last < alert_time(due, rule) <= now:
-                text = "%s, hạn %s" % (time_left(due, now), due.strftime("%H:%M %d/%m"))
+                text = "%s, %s %s" % (time_left(due, now), task.get("word", "hạn"),
+                                      due.strftime("%H:%M %d/%m"))
                 if task["course"]:
                     text += " · " + task["course"]
                 messages.append((task["title"], text))
