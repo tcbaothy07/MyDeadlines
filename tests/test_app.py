@@ -126,6 +126,34 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(found, ["Chương 1", "Chương 2", "Chương 3", "Chương 4 slide 1-40",
                                  "Đề năm ngoái"])
 
+    def test_comma_lists_are_expanded(self):
+        for text in ("Chapter 1 ,2,3,4,5,6", "Chapters 1-6", "chapter 1-3, 4 and 5, 6"):
+            found = exams.split_topics(text)
+            self.assertEqual((len(found), found[0], found[-1]), (6, "Chapter 1", "Chapter 6"))
+        for text in ("Chapter 1.2", "Lab 9", "Slide 1-400", "R language Revision"):
+            self.assertEqual(exams.split_topics(text), [text])
+
+    def test_old_list_is_split_in_place(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = Store(Path(folder) / "test.db")
+            day = date.today() + timedelta(days=18)
+            exam = store.exams.save({"course": "DS", "at": day.isoformat() + "T08:00",
+                                     "review_days": 10, "topics": "A\nMock exam"})
+            store.db.execute("UPDATE topics SET title='Chapter 1 ,2,3,4,5,6' WHERE title='A'")
+            store.db.commit()
+            store.db.close()
+            store = Store(Path(folder) / "test.db")
+            topics = store.exams.all(datetime.now())[0]["topics"]
+            titles, days = [], []
+            for topic in topics:
+                if not topic["review"]:
+                    titles.append(topic["title"])
+                    days.append(topic["day"])
+            store.db.close()
+        self.assertEqual((titles[0], titles[5], titles[6]), ("Chapter 1", "Chapter 6", "Mock exam"))
+        self.assertEqual(days, sorted(days))
+        self.assertEqual(len(set(days)), 7)
+
     def test_last_day_is_for_review(self):
         exam = {"at": "2027-01-04T08:00", "start_day": "2026-12-27", "review_days": 1}
         days, review = exams.study_days(exam, date(2026, 12, 30))

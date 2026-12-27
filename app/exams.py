@@ -29,26 +29,46 @@ CREATE TABLE IF NOT EXISTS topics (
 EXAM_ALERTS = [{"minutes": 7 * 1440}, {"minutes": 3 * 1440}, {"minutes": 1440}, {"minutes": 120}]
 STUDY_ALERT_HOUR = 20  # mỗi tối nhắc những phần còn lại của hôm nay
 FULL_DAY = 4  # ngày thi và ngày ôn coi như đã bận chừng này
-RANGE_RE = re.compile(r"^(chương|chapter|ch|slide|slides|bài|tuần|week|lecture|lec|unit|phần|lab)"
-                      r"\s*(\d+)\s*(?:-|–|đến|to)\s*(\d+)$", re.I)
+# Một số hoặc một khoảng, ví dụ 3 hoặc 1-5
+NUMBERS = r"\d+(?:\s*(?:-|–|đến|to)\s*\d+)?"
+LIST_RE = re.compile(r"^(chương|chapter|chap|ch|slide|bài|tuần|week|lecture|lec|unit|phần|lab)s?\s*"
+                     r"(" + NUMBERS + r"(?:\s*(?:,|;|&|\+|và|and)\s*" + NUMBERS + r")*)\s*[,;.]?$", re.I)
+MAX_PARTS = 60
+
+
+def expand_numbers(text):
+    """Đổi '1-3, 5' thành [1, 2, 3, 5]. Bỏ số trùng."""
+    result = []
+    for part in re.findall(NUMBERS, text, re.I):
+        ends = re.findall(r"\d+", part)
+        first, last = int(ends[0]), int(ends[-1])
+        if last - first >= MAX_PARTS:
+            return []
+        for number in range(first, last + 1):
+            if number not in result:
+                result.append(number)
+    return result
+
+
+def split_line(line):
+    """Tách 'Chương 1-3' hoặc 'Chương 1, 2, 3' thành từng chương."""
+    match = LIST_RE.match(line)
+    numbers = expand_numbers(match.group(2)) if match else []
+    if not 1 < len(numbers) <= MAX_PARTS:
+        return [line]
+    result = []
+    for number in numbers:
+        result.append("%s %d" % (match.group(1).capitalize(), number))
+    return result
 
 
 def split_topics(text):
-    """Đổi chữ người dùng nhập thành danh sách phần học, mỗi dòng một phần.
-
-    Dòng như 'Chương 1-5' được tách thành Chương 1, Chương 2, ... Chương 5.
-    """
+    """Đổi chữ người dùng nhập thành danh sách phần học, mỗi dòng ít nhất một phần."""
     result = []
     for line in text.splitlines():
         line = line.strip(" \t•*").strip()
-        if not line:
-            continue
-        match = RANGE_RE.match(line)
-        if match and 0 < int(match.group(3)) - int(match.group(2)) < 60:
-            for number in range(int(match.group(2)), int(match.group(3)) + 1):
-                result.append("%s %d" % (match.group(1).capitalize(), number))
-        else:
-            result.append(line[:200])
+        if line:
+            result += split_line(line[:200])
     return result
 
 
@@ -111,10 +131,37 @@ class Exams:
         self.db = store.db
         self.lock = store.lock
         self.db.executescript(SCHEMA)
+        self._upgrade()
+
+    def _upgrade(self):
+        """Tách những dòng bản cũ chưa hiểu, như 'Chapter 1, 2, 3'."""
+        names = []
+        for column in self.db.execute("PRAGMA table_info(topics)"):
+            names.append(column["name"])
+        with self.db:
+            if "pos" not in names:
+                self.db.execute("ALTER TABLE topics ADD COLUMN pos REAL NOT NULL DEFAULT 0")
+                self.db.execute("UPDATE topics SET pos=id")
+            changed = False
+            for topic in self.db.execute("SELECT * FROM topics WHERE review=0 "
+                                         "AND done_day IS NULL").fetchall():
+                parts = split_line(topic["title"])
+                if len(parts) == 1:
+                    continue
+                changed = True
+                self.db.execute("DELETE FROM topics WHERE id=?", (topic["id"],))
+                for index, title in enumerate(parts):
+                    # Chèn đúng chỗ của dòng cũ để giữ thứ tự học
+                    self.db.execute("INSERT INTO topics (exam_id, title, size, pos) "
+                                    "VALUES (?,?,?,?)", (topic["exam_id"], title, topic["size"],
+                                                         topic["pos"] + index / 1000))
+            if changed:
+                self._plan(datetime.now())
 
     # ---------- Đọc ----------
     def _topics(self, exam_id):
-        rows = self.db.execute("SELECT * FROM topics WHERE exam_id=? ORDER BY review, id",
+        rows = self.db.execute("SELECT * FROM topics WHERE exam_id=? "
+                               "ORDER BY review, pos, day, id",
                                (exam_id,)).fetchall()
         result = []
         for row in rows:
@@ -204,8 +251,10 @@ class Exams:
 
     # ---------- Phần học ----------
     def _insert_topics(self, exam_id, text):
-        for title in split_topics(text):
-            self.db.execute("INSERT INTO topics (exam_id, title) VALUES (?,?)", (exam_id, title))
+        last = self.db.execute("SELECT MAX(pos) FROM topics").fetchone()[0] or 0
+        for index, title in enumerate(split_topics(text)):
+            self.db.execute("INSERT INTO topics (exam_id, title, pos) VALUES (?,?,?)",
+                            (exam_id, title, int(last) + 1 + index))
 
     def add_topics(self, exam_id, text):
         """Thêm nhiều phần học cùng lúc."""
@@ -278,7 +327,7 @@ class Exams:
                                     (exam["id"], day.isoformat()))
         for exam in exams:
             topics = self.db.execute("SELECT * FROM topics WHERE exam_id=? AND review=0 "
-                                     "AND done_day IS NULL ORDER BY id", (exam["id"],)).fetchall()
+                                     "AND done_day IS NULL ORDER BY pos, id", (exam["id"],)).fetchall()
             if topics:
                 plan = share_out(topics, study_days(exam, today)[0], load)
                 for topic_id, day in plan.items():

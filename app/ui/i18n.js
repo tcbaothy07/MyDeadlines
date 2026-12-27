@@ -72,8 +72,8 @@ const EN = {
   ', phòng {0}': ', room {0}', 'Thêm phần phải học': 'Add things to study',
   'Phải học những gì': 'What do you need to study?',
   'Chương 1-5&#10;Slide 6&#10;Đề thi năm ngoái': 'Chapter 1-5&#10;Slide 6&#10;Last year\'s paper',
-  'Mỗi dòng một phần. Gõ "Chương 1-5" hoặc "Slide 1-12" để tách sẵn từng cái.':
-    'One item per line. "Chapter 1-5" or "Slide 1-12" is split into separate items.',
+  'Mỗi dòng một phần. Gõ "Chương 1-5" hoặc "Slide 1, 2, 3" để tách sẵn từng cái.':
+    'One item per line. "Chapter 1-5" or "Slide 1, 2, 3" is split into separate items.',
   'Có thể thêm sau.': 'You can add more later.', 'Thêm và chia lịch': 'Add and plan',
   'Lưu và chia lại lịch': 'Save and replan', 'Đã học': 'Studied', 'Độ nặng': 'Workload',
   'Nhẹ': 'Light', 'Vừa': 'Medium', 'Nặng': 'Heavy', 'Ôn lại toàn bộ': 'Review everything',
