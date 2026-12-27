@@ -1,0 +1,153 @@
+"""Mở cửa sổ app và nối giao diện với phần dữ liệu."""
+import base64
+import fcntl
+import os
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+
+import shot
+from store import COLORS, Store
+
+HERE = Path(__file__).resolve().parent
+DATA_DIR = Path.home() / "Library" / "Application Support" / "Deadline"
+
+
+class Api:
+    """Giao diện chỉ gọi được hàm call(), và chỉ những lệnh có tên _cmd_..."""
+
+    def __init__(self, store):
+        self._store = store
+
+    def call(self, name, args=None):
+        """Chạy một lệnh và gói kết quả hoặc lỗi lại cho giao diện."""
+        try:
+            command = getattr(self, "_cmd_" + name)
+            return {"ok": True, "data": command(**(args or {}))}
+        except ValueError as error:
+            return {"ok": False, "error": str(error)}
+        except Exception as error:
+            print("Lỗi", name, repr(error), file=sys.stderr)
+            return {"ok": False, "error": "App gặp lỗi: " + str(error)}
+
+    def _cmd_state(self):
+        return {"today": date.today().isoformat(), "labels": self._store.labels(),
+                "colors": COLORS}
+
+    def _cmd_dashboard(self, span, day):
+        """Việc trong một ngày hoặc 7 ngày, kèm việc quá hạn nếu đang xem hôm nay."""
+        today = date.today().isoformat()
+        end = day
+        if span == "week":
+            end = (date.fromisoformat(day) + timedelta(days=6)).isoformat()
+        tasks = self._store.range(day, end)  # cũng tạo thêm các lần lặp còn thiếu
+        todo, done = [], []
+        if day <= today <= end:
+            todo = self._store.overdue(day)
+        for task in tasks:
+            if task["done"]:
+                done.append(task)
+            else:
+                todo.append(task)
+        return {"tasks": todo, "done": done, "start": day, "end": end}
+
+    def _cmd_label_add(self, name):
+        self._store.add_label(name)
+
+    def _cmd_label_update(self, id, name, color):
+        self._store.update_label(id, name, color)
+
+    def _cmd_label_delete(self, id):
+        self._store.delete_label(id)
+
+    def _cmd_add(self, data):
+        self._store.add(data)
+
+    def _cmd_add_many(self, items):
+        for item in items:
+            self._store.check(item)  # kiểm tra hết trước khi lưu bài đầu tiên
+        for item in items:
+            self._store.add(item)
+
+    def _cmd_update(self, id, data, scope="one"):
+        self._store.update(id, data, scope)
+
+    def _cmd_done(self, id, done):
+        self._store.set_done(id, done)
+
+    def _cmd_subtask(self, id, index, done):
+        self._store.set_subtask(id, index, done)
+
+    def _cmd_delete(self, id, scope="one"):
+        return self._store.delete(id, scope)
+
+    def _cmd_restore(self, undo):
+        self._store.restore(undo)
+
+    def _cmd_read_shot(self, image=None):
+        """Đọc ảnh được chọn, hoặc ảnh trong clipboard nếu không có ảnh nào."""
+        raw = base64.b64decode(image) if image else shot.clipboard_image()
+        items = shot.parse(shot.read_text(raw))
+        if not items:
+            raise ValueError("Không thấy bài nào trong ảnh. Chụp rõ tên bài và hạn nộp nhé.")
+        return items
+
+
+def only_one(lock_path):
+    """Nếu app đã mở thì đưa cửa sổ cũ lên thay vì mở thêm cửa sổ mới."""
+    lock_file = open(lock_path, "a+")
+    try:
+        fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock_file.seek(0)
+        try:
+            from AppKit import NSRunningApplication
+            running = NSRunningApplication.runningApplicationWithProcessIdentifier_(
+                int(lock_file.read()))
+            running.activateWithOptions_(3)
+        except Exception:
+            pass
+        sys.exit(0)
+    lock_file.truncate(0)
+    lock_file.write(str(os.getpid()))
+    lock_file.flush()
+    return lock_file
+
+
+def set_mac_name():
+    """Đổi tên trên thanh menu từ Python thành Deadline."""
+    try:
+        from Foundation import NSBundle
+        NSBundle.mainBundle().infoDictionary()["CFBundleName"] = "Deadline"
+    except Exception:
+        pass
+
+
+def set_mac_icon():
+    """Đặt icon ở Dock."""
+    try:
+        from AppKit import NSApplication, NSImage
+        from PyObjCTools import AppHelper
+        image = NSImage.alloc().initWithContentsOfFile_(str(HERE / "icon.png"))
+        AppHelper.callAfter(NSApplication.sharedApplication().setApplicationIconImage_, image)
+    except Exception:
+        pass
+
+
+def main():
+    """Khởi động app."""
+    import webview
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    lock_file = only_one(DATA_DIR / "app.lock")
+    set_mac_name()
+    api = Api(Store(DATA_DIR / "deadline.db"))
+    page = (HERE / "ui" / "index.html").read_text(encoding="utf-8")
+    webview.create_window("Deadline", html=page, js_api=api, width=1020, height=740,
+                          min_size=(720, 520), background_color="#FFFFFF", text_select=True)
+    webview.start(set_mac_icon)
+    lock_file.close()
+
+
+if __name__ == "__main__":
+    main()

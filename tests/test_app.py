@@ -1,0 +1,79 @@
+"""Test phần đọc ảnh và phần lưu việc. Chạy: python3 -m unittest discover tests"""
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+import shot
+from store import Store, occurrence
+
+NOW = datetime(2026, 12, 27, 19, 0)
+
+
+def lines(*items):
+    """Giả lập các dòng chữ mà Vision đọc được: (chữ, chiều cao)."""
+    result = []
+    for text, height in items:
+        result.append({"text": text, "height": height})
+    return result
+
+
+class ShotTest(unittest.TestCase):
+    """Tìm tên bài và hạn nộp từ chữ trong ảnh."""
+
+    def test_one_assignment(self):
+        found = shot.parse(lines(("COMP3030 > Assignments", 0.02), ("Design document", 0.05),
+                                 ("Due Dec 28 by 11:59pm", 0.02),
+                                 ("Available until Jan 3 at 11:59pm", 0.02)), NOW)
+        self.assertEqual(found, [{"title": "Design document", "course": "COMP3030",
+                                  "due": "2026-12-28T23:59", "guessed": False}])
+
+    def test_list_of_assignments(self):
+        found = shot.parse(lines(("Report A", 0.02), ("Due Dec 30 at 11:59pm", 0.02),
+                                 ("Quiz B", 0.02), ("Due Dec 31 at 3:19pm", 0.02)), NOW)
+        self.assertEqual([found[0]["title"], found[1]["title"]], ["Report A", "Quiz B"])
+        self.assertEqual(found[1]["due"], "2026-12-31T15:19")
+
+    def test_vietnamese_date(self):
+        found = shot.parse(lines(("Bài tập tuần 12", 0.05),
+                                 ("Đến hạn 2 tháng 1 lúc 23:59", 0.02)), NOW)
+        self.assertEqual(found[0]["due"], "2027-01-02T23:59")
+
+    def test_missing_time_is_marked(self):
+        found = shot.parse(lines(("Essay", 0.05), ("Due Dec 30", 0.02)), NOW)
+        self.assertTrue(found[0]["guessed"])
+
+
+class StoreTest(unittest.TestCase):
+    """Lưu việc, nhãn và việc lặp lại."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.folder.name) / "test.db")
+
+    def tearDown(self):
+        self.store.db.close()
+        self.folder.cleanup()
+
+    def test_label_is_reused(self):
+        self.store.add({"title": "A", "due": "2026-12-30T10:00", "course": "Prob Stat"})
+        self.store.add({"title": "B", "due": "2026-12-30T11:00", "course": " prob  stat "})
+        self.assertEqual(len(self.store.labels()), 1)
+
+    def test_delete_series_and_undo(self):
+        self.store.add({"title": "A", "due": "2026-12-01T10:00", "repeat": "daily",
+                        "until": "2026-12-05"})
+        tasks = self.store.range("2026-12-01", "2026-12-05")
+        undo = self.store.delete(tasks[2]["id"], "future")
+        self.assertEqual(len(self.store.range("2026-12-01", "2026-12-05")), 2)
+        self.store.restore(undo)
+        self.assertEqual(len(self.store.range("2026-12-01", "2026-12-05")), 5)
+
+    def test_monthly_uses_last_day(self):
+        self.assertEqual(occurrence(datetime(2027, 1, 31), "monthly", 1).day, 28)
+
+
+if __name__ == "__main__":
+    unittest.main()
